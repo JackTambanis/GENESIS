@@ -10,16 +10,29 @@ GENESIS uses a Transformer architecture and was trained using PyTorch on a Googl
 
 The model was trained on stories, so it's mainly designed to generate story-style text from a prompt. I also built a website where you can enter a starting sentence and see what GENESIS comes up with.
 
-## Model specs
+## Model specifications
 
-- **Parameters:** ~4.3 million
-- **Layers:** 6
-- **Attention heads:** 6
-- **Embedding size:** 192
-- **Context length:** 512 tokens
-- **Vocabulary:** 4,000 tokens
-- **Tokenizer:** Byte-level BPE
-- **Architecture:** Transformer
+| Specification | Details |
+|---|---|
+| Parameters | ~4.3 million |
+| Architecture | Transformer |
+| Layers | 6 |
+| Attention heads | 6 |
+| Embedding size | 192 |
+| Context length | 512 tokens |
+| Vocabulary size | 4,000 tokens |
+| Tokenizer | Byte-level BPE |
+| Training framework | PyTorch |
+| Training hardware | NVIDIA Tesla T4 |
+| Model format | ONNX |
+
+## How the model works
+
+GENESIS takes the input text and converts it into tokens using its BPE tokenizer.
+
+These tokens are passed through the Transformer, which uses six layers of masked self-attention and feed-forward networks to process the text.
+
+The model then predicts probabilities for the next token. It chooses one and adds it to the output. This process repeats to generate a story.
 
 ## Training
 
@@ -29,43 +42,52 @@ It started with randomly initialised weights and learned by predicting the next 
 
 It wasn't made by taking an existing pretrained model and modifying it.
 
-## Running it
+## Running GENESIS
 
-1. Download the repository.
-2. Open the project folder.
-3. Open a terminal in that folder.
+To run GENESIS locally:
+
+1. Download or clone this repository.
+2. Make sure these files are in the same folder:
+   - `index.html`
+   - `GENESIS-v3-browser.onnx`
+   - `GENESIS-v3-tokenizer.json`
+3. Open a terminal in the project folder.
 4. Run:
 
    ```bash
    py -m http.server 8000
    ```
 
-5. Go to http://localhost:8000.
+5. Open http://localhost:8000 in your browser.
 
 Enter a story starter and see what GENESIS generates.
 
-## Generation settings
+An internet connection is needed to load ONNX Runtime Web.
 
-GENESIS has two settings that change how it generates stories.
+## Temperature and Top-K
+
+GENESIS has two settings that control how it chooses the next token when generating text.
+
+![GENESIS Generation Settings](images/genesis-generation-settings.png)
 
 ### Temperature
 
 Temperature controls how predictable or random the generated text is.
 
-- **Low temperature (0.1–0.5):** More predictable and consistent text.
-- **Medium temperature (0.6–1.0):** A balance between predictability and randomness.
-- **High temperature (1.1–2.0):** More random and less predictable text.
+- **Low (0.1–0.5):** More predictable text.
+- **Medium (0.6–1.0):** A balance between predictability and randomness.
+- **High (1.1–2.0):** More random and less predictable text.
 
-A higher temperature doesn't make the model smarter. It just changes how it chooses the next token.
+A higher temperature doesn't make GENESIS smarter. It changes how it chooses between possible next tokens.
 
 ### Top-K
 
-Top-K controls how many possible next tokens the model can choose from.
+Top-K controls how many of the most likely next tokens the model can choose from.
 
-- **Top-K 10:** Only considers the 10 most likely next tokens.
-- **Top-K 40:** Considers the 40 most likely next tokens.
-- **Top-K 100:** Gives the model more possible choices.
-- **Top-K 0:** Turns off Top-K filtering, allowing the model to consider the full vocabulary.
+- **Top-K 10:** Only considers the 10 most likely tokens.
+- **Top-K 40:** Considers the 40 most likely tokens.
+- **Top-K 100:** Gives the model more options.
+- **Top-K 0:** Disables Top-K filtering, allowing the full vocabulary to be considered.
 
 **Tip:** Try setting Top-K to `0` and experimenting with different temperatures to see how the generated stories change.
 
@@ -77,7 +99,7 @@ It isn't designed to work like ChatGPT. Its main purpose is generating story-sty
 
 ## Credits
 
-- **Training data:** [TinyStories](https://huggingface.co/datasets/roneneldan/TinyStories) (CDLA-Sharing-1.0)
+- **Training data:** [TinyStories](https://huggingface.co/datasets/roneneldan/TinyStories)
 - **Training framework:** PyTorch
 - **Browser inference:** ONNX Runtime Web
 - **Tokenizer:** Hugging Face Tokenizers
