@@ -1,14 +1,14 @@
 # GENESIS v3
 
-GENESIS is a language model I built myself. It was trained from scratch and generates text by predicting what comes next.
+GENESIS is a small AI language model I built and trained from scratch. It generates text in a story format by predicting one token at a time.
 
-I started this project because I wanted to understand how AI language models work, so I decided to try building one of my own.
+I originally started this project because I wanted to understand how language models work, so I decided to try building one myself.
 
 ## About
 
 GENESIS uses a Transformer architecture and was trained using PyTorch on a Google Colab Tesla T4 GPU.
 
-I also built a simple website where you can enter a prompt and see what the model generates. The model runs in your browser using ONNX Runtime Web.
+The model was trained on stories, so it's mainly designed to generate story-style text from a prompt. I also built a simple website where you can enter a starting sentence and see what GENESIS comes up with.
 
 ## Model specs
 
@@ -27,7 +27,7 @@ GENESIS was trained on the [TinyStories dataset](https://huggingface.co/datasets
 
 It started with randomly initialised weights and learned by predicting the next token in a sequence of text.
 
-It wasn't built by taking an existing pretrained model and changing it.
+It wasn't made by taking an existing pretrained model and modifying it.
 
 ## Running it
 
@@ -42,13 +42,11 @@ It wasn't built by taking an existing pretrained model and changing it.
 
 5. Go to http://localhost:8000.
 
-That's it. You can start entering prompts and generating text.
+Enter a story starter and see what GENESIS generates.
 
-## A few things to know
+## Limitations
 
-GENESIS is still a small experimental model. It doesn't always produce sensible text and it isn't designed to work like ChatGPT.
-
-I'm continuing to experiment with it and hopefully improve it in future versions.
+GENESIS is still a small experimental model. Its stories won't always make sense, and it can sometimes repeat itself or produce strange sentences.
 
 ## Credits
 
