@@ -1,4 +1,4 @@
-# GENESIS v3
+# GENESIS v0.1
 
 GENESIS is a small AI language model I built and trained from scratch. It generates text in a story format by predicting one token at a time.
 
