@@ -1,0 +1,371 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>GENESIS v3</title>
+</head>
+<body>
+
+<h1>GENESIS - google cllab 0.2</h1>
+
+
+<p id="status">Loading GENESIS...</p>
+
+<textarea id="prompt" rows="5" cols="65">Once upon a time</textarea>
+<br><br>
+
+<label>Temperature:</label>
+<input id="temperature" type="number" value="0.8" min="0.1" max="2" step="0.1">
+
+<label>New tokens:</label>
+<input id="tokens" type="number" value="100" min="1" max="500">
+
+<label>Top-k:</label>
+<input id="topk" type="number" value="40" min="1" max="4000">
+
+<br><br>
+<button id="generate" disabled>Generate</button>
+
+<h2>Generated text</h2>
+<pre id="output"></pre>
+
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/ort.min.js"></script>
+
+<script>
+const status = document.getElementById("status");
+const output = document.getElementById("output");
+const button = document.getElementById("generate");
+
+let session;
+let vocab;
+let reverseVocab;
+let mergeRanks;
+let byteEncoder = {};
+let byteDecoder = {};
+
+function setupByteMapping() {
+    const bytes = [];
+    for (let i = 33; i <= 126; i++) bytes.push(i);
+    for (let i = 161; i <= 172; i++) bytes.push(i);
+    for (let i = 174; i <= 255; i++) bytes.push(i);
+
+    const chars = [...bytes];
+    let extra = 0;
+
+    for (let i = 0; i < 256; i++) {
+        if (!bytes.includes(i)) {
+            bytes.push(i);
+            chars.push(256 + extra);
+            extra++;
+        }
+    }
+
+    for (let i = 0; i < bytes.length; i++) {
+        const char = String.fromCharCode(chars[i]);
+        byteEncoder[bytes[i]] = char;
+        byteDecoder[char] = bytes[i];
+    }
+}
+
+function getPairs(word) {
+    const pairs = new Set();
+
+    for (let i = 0; i < word.length - 1; i++) {
+        pairs.add(word[i] + "\u0000" + word[i + 1]);
+    }
+
+    return pairs;
+}
+
+function bpe(token) {
+    let word = Array.from(token);
+
+    while (word.length > 1) {
+        let bestPair = null;
+        let bestRank = Infinity;
+
+        for (const pair of getPairs(word)) {
+            const rank = mergeRanks.get(pair);
+
+            if (rank !== undefined && rank < bestRank) {
+                bestRank = rank;
+                bestPair = pair;
+            }
+        }
+
+        if (bestPair === null) break;
+
+        const [first, second] = bestPair.split("\u0000");
+        const merged = [];
+
+        for (let i = 0; i < word.length; i++) {
+            if (
+                i < word.length - 1 &&
+                word[i] === first &&
+                word[i + 1] === second
+            ) {
+                merged.push(first + second);
+                i++;
+            } else {
+                merged.push(word[i]);
+            }
+        }
+
+        word = merged;
+    }
+
+    return word;
+}
+
+function encode(text) {
+    const pattern =
+        /'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+/gu;
+
+    const ids = [];
+    const pieces = text.match(pattern) || [];
+
+    for (const piece of pieces) {
+        const bytes = new TextEncoder().encode(piece);
+        let mapped = "";
+
+        for (const byte of bytes) {
+            mapped += byteEncoder[byte];
+        }
+
+        for (const token of bpe(mapped)) {
+            const id = vocab[token];
+
+            ids.push(id === undefined ? vocab["[UNK]"] : id);
+        }
+    }
+
+    return ids;
+}
+
+function decode(ids) {
+    const bytes = [];
+
+    for (const id of ids) {
+        const token = reverseVocab[id];
+
+        if (!token || token.startsWith("[")) continue;
+
+        for (const char of token) {
+            if (byteDecoder[char] !== undefined) {
+                bytes.push(byteDecoder[char]);
+            }
+        }
+    }
+
+    return new TextDecoder().decode(new Uint8Array(bytes));
+}
+
+function sample(logits, temperature, topK) {
+    const candidates = [];
+
+    for (let i = 0; i < logits.length; i++) {
+        candidates.push({
+            id: i,
+            score: logits[i] / temperature
+        });
+    }
+
+    candidates.sort((a, b) => b.score - a.score);
+
+    const selected = candidates.slice(
+        0,
+        Math.max(1, Math.min(topK, candidates.length))
+    );
+
+    const max = selected[0].score;
+
+    const probabilities = selected.map(
+        item => Math.exp(item.score - max)
+    );
+
+    const total = probabilities.reduce((a, b) => a + b, 0);
+
+    let random = Math.random() * total;
+
+    for (let i = 0; i < selected.length; i++) {
+        random -= probabilities[i];
+
+        if (random <= 0) return selected[i].id;
+    }
+
+    return selected[0].id;
+}
+
+async function loadModel() {
+    try {
+        if (!window.ort) {
+            throw new Error("ONNX Runtime failed to load.");
+        }
+
+        setupByteMapping();
+
+        status.textContent = "Loading tokenizer...";
+
+        const response = await fetch(
+            "./GENESIS-v3-tokenizer.json"
+        );
+
+        if (!response.ok) {
+            throw new Error("Tokenizer file not found.");
+        }
+
+        const tokenizer = await response.json();
+
+        vocab = tokenizer.model.vocab;
+        reverseVocab = [];
+
+        for (const [token, id] of Object.entries(vocab)) {
+            reverseVocab[id] = token;
+        }
+
+        mergeRanks = new Map();
+
+        tokenizer.model.merges.forEach((merge, index) => {
+            const pair = Array.isArray(merge)
+                ? merge
+                : merge.split(" ");
+
+            mergeRanks.set(
+                pair[0] + "\u0000" + pair[1],
+                index
+            );
+        });
+
+        status.textContent = "Loading GENESIS v3 model...";
+
+        ort.env.wasm.wasmPaths =
+            "https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/";
+
+        session = await ort.InferenceSession.create(
+            "./GENESIS-v3-browser.onnx",
+            {
+                executionProviders: ["wasm"]
+            }
+        );
+
+        console.log("Inputs:", session.inputNames);
+        console.log("Outputs:", session.outputNames);
+
+        status.textContent = "GENESIS v3 ready!";
+        button.disabled = false;
+
+    } catch (error) {
+        status.textContent = "Loading error: " + error.message;
+        console.error(error);
+    }
+}
+
+button.addEventListener("click", async () => {
+    try {
+        button.disabled = true;
+
+        const prompt = document.getElementById("prompt").value;
+
+        let ids = encode(prompt);
+
+        if (ids.length === 0) {
+            throw new Error("Enter some prompt text.");
+        }
+
+        const temperature = Math.max(
+            0.1,
+            Math.min(2, Number(
+                document.getElementById("temperature").value
+            ))
+        );
+
+        const maxTokens = Math.max(
+            1,
+            Math.min(500, Number(
+                document.getElementById("tokens").value
+            ))
+        );
+
+        const topK = Math.max(
+            1,
+            Math.min(4000, Number(
+                document.getElementById("topk").value
+            ))
+        );
+
+        output.textContent = decode(ids);
+
+        for (let step = 0; step < maxTokens; step++) {
+            status.textContent =
+                "Generating token " + (step + 1) +
+                " of " + maxTokens + "...";
+
+            const context = ids.slice(-512);
+
+            const inputTensor = new ort.Tensor(
+                "int64",
+                BigInt64Array.from(
+                    context,
+                    x => BigInt(x)
+                ),
+                [1, context.length]
+            );
+
+            const feeds = {};
+            feeds[session.inputNames[0]] = inputTensor;
+
+            const results = await session.run(feeds);
+
+            const result = results[session.outputNames[0]];
+            const vocabSize = result.dims[result.dims.length - 1];
+
+            if (vocabSize !== 4000) {
+                throw new Error(
+                    "Expected vocabulary size 4000, got " + vocabSize
+                );
+            }
+
+            const start = (context.length - 1) * vocabSize;
+
+            const nextLogits = result.data.slice(
+                start,
+                start + vocabSize
+            );
+
+            const nextToken = sample(
+                nextLogits,
+                temperature,
+                topK
+            );
+
+            ids.push(nextToken);
+
+            if (nextToken === vocab["[EOS]"]) break;
+
+            output.textContent = decode(ids);
+
+            // Allow the browser to update the page
+            await new Promise(resolve => setTimeout(resolve, 0));
+        }
+
+        output.textContent = decode(ids);
+        status.textContent = "Generation complete!";
+
+    } catch (error) {
+        output.textContent =
+            "Generation error: " + error.message;
+
+        status.textContent = "Generation failed.";
+        console.error(error);
+
+    } finally {
+        button.disabled = false;
+    }
+});
+
+loadModel();
+</script>
+
+</body>
+</html>
